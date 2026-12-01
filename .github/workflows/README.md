@@ -77,9 +77,11 @@ So is recovery from the ledger and snapshots of 7.x, in the `long` runs of the s
 The Virtual A, B, and C jobs target `gha-vmss-d16av7-ci`, `gha-vmss-d16av7-ci-b`, and `gha-vmss-d16av7-ci-c`, respectively, to distribute demand across the regional pools.
 
 End to end tests record each network's trace events, of every tag, and upload the capture with their logs.
-The `Replay e2e consensus traces` job runs after the Virtual jobs complete (unless the workflow is cancelled), builds the Lean replayer, and replays the `ccf.cft` events of every capture from their logs against the Lean model with `tests/cft_trace_validation.py`.
-A capture may be incomplete, for example if a test killed a node, so the job replays with `--lenient`.
-It fails if the model disagrees with a capture, if replay consumes less than 90% of the events of one of a capture's nodes, or if there is no capture.
+The SNP Genoa job also runs with `CCF_RECOVERY_TRACE=1`, records a recovery trace manifest for each recovery decision protocol scenario, and uploads the manifests with its node logs.
+The `Replay e2e traces` job runs after the Virtual and SNP Genoa jobs complete (unless the workflow is cancelled), builds or restores the cached Lean replayers, and invokes `tests/trace_replay.py` to validate both sets of logs.
+It replays the `ccf.cft` events of every capture from the Virtual logs against the consensus model with `tests/cft_trace_validation.py`.
+A capture may be incomplete, for example if a test killed a node, so consensus replay runs with `--lenient` and fails if the model disagrees with a capture, if replay consumes less than 90% of the events of one of a capture's nodes, or if there is no capture.
+It replays the recovery decision protocol node logs referenced by each manifest in the SNP Genoa logs against the disaster recovery model with `tests/recovery_trace_validation.py`, failing if any manifest is invalid, if replay rejects a scenario, or if no manifest is found.
 
 File: `ci.yml`
 3rd party dependencies: elan
@@ -141,6 +143,7 @@ File: `coverage.yml`
 # Long Tests
 
 Secondary continuous integration job. Runs more expensive, longer tests, such as tests against ASAN and TSAN builds, extended fuzzing etc.
+The jobs run in Azure Linux 4 containers, except for the Azure Linux 3 build in `Long LTS`.
 
 - Runs daily on week days.
 - Can be manually run on a PR by setting `run-long-test` label, or via workflow dispatch.
@@ -153,6 +156,7 @@ File: `long-test.yml`
 # CodeQL analysis
 
 Builds CCF with CodeQL, and runs the security-extended checks. Triggered on PRs that affect ".github/workflows/codeql-analysis.yml", on pushes to main, once a week on schedule, and manually.
+The build runs in an Azure Linux 4 container.
 
 File: `codeql-analysis.yml`
 3rd party dependencies:
@@ -165,7 +169,7 @@ File: `codeql-analysis.yml`
 Runs Lean verification for the repository, with each package checked in an isolated reusable-workflow job.
 All five packages (consensus, common, consistency, disaster-recovery, and kv) run in one matrix.
 Package checks and trace replays run directly on GitHub-hosted Ubuntu 26.04 runners, as does the lightweight final gate.
-Native trace captures build CCF, so they remain on `gha-vmss-d16av7-ci-c` with Azure Linux containers.
+Native trace captures build CCF, so they remain on `gha-vmss-d16av7-ci-c` with Azure Linux 4 containers.
 Each matrix job caches its third-party dependency checkouts and build outputs, leanfmt and (for disaster-recovery and kv) Batteries, using GitHub Actions caching.
 Caches are isolated by package and runner architecture and invalidated by changes to the Ubuntu version, Lean toolchain, package and common dependency manifests/configuration, or reusable workflow.
 CCF package and common build outputs are not cached, and all verification steps still run.
@@ -193,9 +197,10 @@ The disaster recovery job also checks the records of the recovery trace fixtures
 It runs `replayer/check-fixtures.sh` using the package's built `disaster-recovery-replay` executable.
 That replays the fixtures' quorum, failover and multiple-timeout traces, which must pass, and invalid and valid traces stored as diffs against them, which must fail and pass.
 
-The Genoa SNP job in `ci.yml`, whose tests run with `CCF_RECOVERY_TRACE=1`, builds just the `disaster-recovery-replay` target and replays the protocol's e2e scenarios against the model.
+The Genoa SNP job in `ci.yml` runs with `CCF_RECOVERY_TRACE=1`, writes a manifest for each recovery decision protocol scenario, and uploads the manifests with its node logs.
+The follow-up `Replay e2e traces` job builds or restores the cached `disaster-recovery-replay` target and replays those scenarios against the model.
 
-The `KV trace captures` job builds the `CCF_KV_TRACING` unit tests on Azure Linux 3 and captures their traces with `tests/kv_trace_validation.py --capture-only`.
+The `KV trace captures` job builds the `CCF_KV_TRACING` unit tests on Azure Linux 4 and captures their traces with `tests/kv_trace_validation.py --capture-only`.
 The KV package job checks `lean/kv/replayer/check-fixtures.sh` against the KV fixtures.
 The dedicated replay job builds `kv-replay` separately to validate the captured traces; no replay executables are transferred between jobs.
 
@@ -279,6 +284,7 @@ File: `npm.yml`
 # Documentation
 
 Builds a single documentation site from the checked-out source on every workflow run.
+The build runs in an Azure Linux 4 container.
 Pushes to `main` and manual runs on `main` publish to GitHub Pages at `/main/`, with a redirect from the site root.
 The `github-pages` deployment environment should allow deployments only from `main`.
 
